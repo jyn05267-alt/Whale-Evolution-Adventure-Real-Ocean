@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>🐋 고래 진화 어드벤처: 리얼 오션</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fredoka+One&display=swap');
+        body { margin: 0; background: #000; overflow: hidden; font-family: 'Fredoka One', cursive; }
+        canvas { display: block; }
+        #ui {
+            position: absolute; top: 20px; left: 20px; color: #fff;
+            pointer-events: none; z-index: 10; text-shadow: 0 2px 10px rgba(0,0,0,0.8);
+        }
+        .exp-bar { width: 250px; height: 15px; background: rgba(255,255,255,0.1); border-radius: 10px; margin-top: 10px; border: 2px solid #4da6ff; overflow: hidden; }
+        #expFill { width: 0%; height: 100%; background: linear-gradient(90deg, #00c6ff, #0072ff); transition: width 0.3s; }
+        #overlay {
+            position: absolute; inset: 0; display: flex; flex-direction: column;
+            justify-content: center; align-items: center; background: rgba(0,5,15,0.85);
+            color: white; z-index: 20; transition: 0.5s; text-align: center;
+        }
+        .hidden { opacity: 0; pointer-events: none; }
+        button {
+            padding: 15px 50px; font-size: 1.5rem; background: #0072ff;
+            border: none; border-radius: 50px; color: white; cursor: pointer;
+            margin-top: 20px; font-family: inherit; box-shadow: 0 0 20px rgba(0,114,255,0.5);
+        }
+    </style>
+</head>
+<body>
+
+<div id="ui">
+    <div id="levelDisplay" style="font-size: 24px; color: #ffda6b;">LV.1 BABY WHALE</div>
+    <div style="font-size: 40px;">SCORE: <span id="scoreText">0</span></div>
+    <div class="exp-bar"><div id="expFill"></div></div>
+</div>
+
+<div id="overlay">
+    <h1 id="title" style="font-size: 4rem; margin: 0; color: #7ecfff;">OCEAN EVOLUTION</h1>
+    <p id="subMsg" style="color: #aaccff;">물고기를 먹어 더 거대한 고래로 진화하세요!</p>
+    <button onclick="startGame()">진화 시작</button>
+</div>
+
+<canvas id="game"></canvas>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+let w, h, running = false, frame = 0;
+let score = 0, exp = 0, level = 1, nextExp = 100;
+let whale, objects = [], particles = [];
+
+// [Image of the biological classification of whales and their prey]
+class Whale {
+    constructor() {
+        this.x = 200;
+        this.y = h / 2;
+        this.vy = 0;
+        this.angle = 0;
+        this.sizeBase = 50; // 기본 크기
+    }
+    update() {
+        this.vy += 0.45;
+        this.y += this.vy;
+        this.angle = Math.atan2(this.vy, 15) * 0.7;
+        if (this.y < 50) { this.y = 50; this.vy = 0; }
+        if (this.y > h - 50) return true; 
+        return false;
+    }
+    draw() {
+        const s = this.sizeBase + (level * 15); // 레벨에 따른 크기 변화
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        ctx.rotate(this.angle);
+
+        // 꼬리 (레벨에 따라 더 화려해짐)
+        ctx.save();
+        ctx.rotate(Math.sin(frame * 0.15) * 0.4);
+        ctx.fillStyle = level >= 3 ? '#0044cc' : '#002266';
+        ctx.beginPath();
+        ctx.moveTo(-s*0.6, 0);
+        ctx.bezierCurveTo(-s*1.2, -s*0.5, -s*1.5, -s*0.6, -s*1.4, 0);
+        ctx.bezierCurveTo(-s*1.5, s*0.6, -s*1.2, s*0.5, -s*0.6, 0);
+        ctx.fill();
+        ctx.restore();
+
+        // 몸통
+        const grad = ctx.createRadialGradient(s*0.3, -s*0.2, 5, 0, 0, s*1.2);
+        grad.addColorStop(0, level >= 3 ? '#80d4ff' : '#4da6ff');
+        grad.addColorStop(1, '#001a4d');
+        ctx.fillStyle = grad;
+        ctx.beginPath(); ctx.ellipse(0, 0, s, s*0.45, 0, 0, Math.PI * 2); ctx.fill();
+        
+        // 아가미 (레벨 2부터 더 선명)
+        ctx.strokeStyle = "rgba(0,0,0,0.3)";
+        ctx.lineWidth = level;
+        for(let i=0; i<3; i++) {
+            ctx.beginPath(); ctx.arc(-s*0.1 + i*6, 0, s*0.2, -0.5, 0.5); ctx.stroke();
+        }
+
+        // 레벨 3 특별 효과: 배 무늬 발광
+        if(level >= 3) {
+            ctx.strokeStyle = "rgba(255,255,255,0.3)";
+            for(let i=0; i<4; i++) {
+                ctx.beginPath(); ctx.moveTo(-s*0.5, s*0.1 + i*5); ctx.lineTo(s*0.3, s*0.1 + i*5); ctx.stroke();
+            }
+        }
+
+        // 지느러미와 리얼한 눈
+        ctx.fillStyle = '#003399';
+        ctx.beginPath(); ctx.ellipse(-s*0.1, s*0.25, s*0.4, s*0.15, 0.6, 0, Math.PI*2); ctx.fill();
+        ctx.fillStyle = "white"; ctx.beginPath(); ctx.arc(s*0.6, -s*0.15, s*0.1, 0, Math.PI*2); ctx.fill();
+        ctx.fillStyle = "black"; ctx.beginPath(); ctx.arc(s*0.65, -s*0.14, s*0.05, 0, Math.PI*2); ctx.fill();
+        ctx.restore();
+    }
+}
+
+class Fish {
+    constructor(type) {
+        this.type = type; // 'small', 'medium', 'large', 'jelly'
+        this.x = w + 100;
+        this.y = Math.random() * (h - 200) + 100;
+        this.speed = (5 + level) * (Math.random() * 0.4 + 0.8);
+        this.frameOff = Math.random() * 100;
+        
+        const config = {
+            small: { color: '#ffcc00', exp: 15, size: 12, name: 'Anchovy' },
+            medium: { color: '#4da6ff', exp: 30, size: 22, name: 'Mackerel' },
+            large: { color: '#3366ff', exp: 60, size: 35, name: 'Tuna' },
+            jelly: { color: 'rgba(200,100,255,0.5)', exp: 0, size: 25, name: 'Jelly' }
+        };
+        Object.assign(this, config[type]);
+    }
+    update() { this.x -= this.speed; return this.x < -150; }
+    draw() {
+        ctx.save();
+        ctx.translate(this.x, this.y + Math.sin(frame * 0.1 + this.frameOff) * 8);
+        
+        if (this.type === 'jelly') {
+            ctx.fillStyle = this.color;
+            ctx.beginPath(); ctx.arc(0, 0, this.size, Math.PI, 0); ctx.fill();
+            ctx.strokeStyle = this.color;
+            for(let i=0; i<4; i++) {
+                ctx.beginPath(); ctx.moveTo(-10+i*7, 0); 
+                ctx.quadraticCurveTo(-10+i*7+Math.sin(frame*0.1)*10, 20, -10+i*7, 40); ctx.stroke();
+            }
+        } else {
+            // 리얼 물고기 묘사: 아가미와 눈
+            ctx.fillStyle = this.color;
+            ctx.beginPath(); ctx.ellipse(0, 0, this.size, this.size*0.4, 0, 0, Math.PI*2); ctx.fill();
+            // 꼬리 지느러미
+            ctx.beginPath(); ctx.moveTo(-this.size*0.8, 0); 
+            ctx.lineTo(-this.size*1.3, -this.size*0.4); ctx.lineTo(-this.size*1.3, this.size*0.4); ctx.fill();
+            // 아가미 라인
+            ctx.strokeStyle = "rgba(0,0,0,0.2)";
+            ctx.beginPath(); ctx.arc(-this.size*0.2, 0, this.size*0.3, -0.5, 0.5); ctx.stroke();
+            // 눈
+            ctx.fillStyle = "white"; ctx.beginPath(); ctx.arc(this.size*0.6, -this.size*0.1, this.size*0.15, 0, Math.PI*2); ctx.fill();
+            ctx.fillStyle = "black"; ctx.beginPath(); ctx.arc(this.size*0.65, -this.size*0.1, this.size*0.07, 0, Math.PI*2); ctx.fill();
+        }
+        ctx.restore();
+    }
+}
+
+function init() {
+    w = canvas.width = window.innerWidth;
+    h = canvas.height = window.innerHeight;
+    whale = new Whale();
+}
+
+function startGame() {
+    score = 0; exp = 0; level = 1; nextExp = 100; objects = []; running = true;
+    document.getElementById('overlay').classList.add('hidden');
+    document.getElementById('levelDisplay').innerText = "LV.1 BABY WHALE";
+    loop();
+}
+
+function evolve() {
+    level++;
+    exp = 0;
+    nextExp += 150 * level;
+    const titles = ["", "BABY WHALE", "ADULT WHALE", "LEVIATHAN"];
+    document.getElementById('levelDisplay').innerText = `LV.${level} ${titles[level] || "KING WHALE"}`;
+    // 진화 파티클 효과
+    for(let i=0; i<30; i++) particles.push({x: whale.x, y: whale.y, vx: Math.random()*10-5, vy: Math.random()*10-5, r: 5, color: '#fff', life: 1});
+}
+
+function loop() {
+    if (!running) return;
+    frame++;
+    
+    // 심해 배경 효과
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
+    bgGrad.addColorStop(0, '#001a33'); bgGrad.addColorStop(1, '#00050a');
+    ctx.fillStyle = bgGrad; ctx.fillRect(0, 0, w, h);
+
+    // 스폰 로직 (확률적 고효율)
+    if (frame % Math.max(20, 50 - level*5) === 0) {
+        const r = Math.random();
+        let type = 'small';
+        if (r < 0.25) type = 'jelly';
+        else if (r < 0.4) type = 'large';
+        else if (r < 0.7) type = 'medium';
+        objects.push(new Fish(type));
+    }
+
+    if (whale.update()) { running = false; document.getElementById('overlay').classList.remove('hidden'); document.getElementById('title').innerText = "EXTINCT..."; }
+    whale.draw();
+
+    objects = objects.filter(obj => {
+        const out = obj.update();
+        obj.draw();
+        const dist = Math.hypot(whale.x - obj.x, whale.y - obj.y);
+        const hitLimit = 40 + (level * 10);
+        
+        if (dist < hitLimit) {
+            if (obj.type === 'jelly') {
+                running = false; document.getElementById('overlay').classList.remove('hidden'); 
+                document.getElementById('title').innerText = "STUNG!";
+            } else {
+                score += obj.exp;
+                exp += obj.exp;
+                document.getElementById('scoreText').innerText = score;
+                document.getElementById('expFill').style.width = (exp / nextExp * 100) + '%';
+                if (exp >= nextExp) evolve();
+                return false;
+            }
+        }
+        return !out;
+    });
+
+    particles = particles.filter(p => {
+        p.x += p.vx; p.y += p.vy; p.life -= 0.02;
+        ctx.fillStyle = p.color; ctx.globalAlpha = p.life;
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI*2); ctx.fill();
+        ctx.globalAlpha = 1;
+        return p.life > 0;
+    });
+
+    requestAnimationFrame(loop);
+}
+
+window.addEventListener('mousedown', () => whale.vy = -10);
+window.addEventListener('keydown', (e) => { if(e.code === 'Space') whale.vy = -10; });
+window.addEventListener('resize', init);
+init();
+</script>
+</body>
+</html>
